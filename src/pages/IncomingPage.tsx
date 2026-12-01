@@ -1,11 +1,10 @@
 import { CheckCheck, PackageOpen, RotateCcw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, RequirementCard, useToast } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useCatalogue } from '../context/CatalogueContext';
 import { useRequirements } from '../hooks/useRequirements';
 import { getFriendlyDataError, markRequirementNotReceived, markRequirementReceived } from '../services/dataService';
-import { sendStaffMobileAlert } from '../services/mobileAlertService';
 import type { Requirement } from '../types';
 import { getShopName } from '../utils/shops';
 
@@ -15,32 +14,7 @@ export const IncomingPage = () => {
   const { requirements, products, loading, error } = useRequirements('incoming', actingShopId);
   const [confirming, setConfirming] = useState<{ requirement: Requirement; action: 'received' | 'not_received' } | null>(null);
   const [busy, setBusy] = useState(false);
-  const knownIncomingIds = useRef<Set<string> | null>(null);
   const toast = useToast();
-
-  useEffect(() => {
-    if (loading) return;
-    const nextIds = new Set(requirements.map((requirement) => requirement.id));
-    const previousIds = knownIncomingIds.current;
-    knownIncomingIds.current = nextIds;
-    if (!previousIds) return;
-    const arrival = requirements.find((requirement) => !previousIds.has(requirement.id));
-    if (!arrival) return;
-
-    const message = arrival.companyOrderQuantityReference
-      ? 'Company order moved to Incoming.'
-      : arrival.sourceShopId
-        ? `New item incoming from ${getShopName(arrival.sourceShopId)}.`
-        : 'New item moved to Incoming.';
-    if (profile?.role === 'staff') {
-      void sendStaffMobileAlert({
-        title: 'New incoming item',
-        body: message,
-        tag: `incoming-${arrival.id}`,
-        path: '/incoming'
-      });
-    }
-  }, [loading, profile?.role, requirements]);
 
   const complete = async () => {
     if (!confirming) return;

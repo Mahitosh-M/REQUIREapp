@@ -1,6 +1,4 @@
 import {
-  Bell,
-  BellRing,
   Boxes,
   Building2,
   ClipboardList,
@@ -16,15 +14,13 @@ import {
   WifiOff,
   type LucideIcon
 } from 'lucide-react';
-import { useEffect, useRef, useState, type TouchEvent } from 'react';
+import { useRef, useState, type TouchEvent } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { useStaffMobileAlerts } from '../hooks/useStaffMobileAlerts';
-import { areStaffMobileAlertsEnabled, requestStaffMobileAlerts, sendStaffMobileAlert } from '../services/mobileAlertService';
 import type { ShopId } from '../types';
 import { getShopName, SHOP_OPTIONS } from '../utils/shops';
-import { SegmentedControl, useToast } from './ui';
+import { SegmentedControl } from './ui';
 
 interface NavItem {
   to: string;
@@ -59,36 +55,14 @@ export const AppShell = () => {
   const location = useLocation();
   const online = useOnlineStatus();
   const isAdmin = profile?.role === 'admin';
-  const isStaff = profile?.role === 'staff';
-  const toast = useToast();
   const pullStartY = useRef<number | null>(null);
   const pullDistanceRef = useRef(0);
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [mobileAlertsEnabled, setMobileAlertsEnabled] = useState(false);
   const visibleNavigation = navigation.filter((item) => !item.adminOnly || isAdmin);
   const bottomNavigation = isAdmin
     ? visibleNavigation.filter((item) => bottomAdminRoutes.has(item.to))
     : visibleNavigation.filter((item) => ['/required', '/to-send', '/incoming'].includes(item.to));
-
-  useStaffMobileAlerts({
-    staffShopId: isStaff ? actingShopId : null,
-    listenForRequired: isStaff && location.pathname !== '/required',
-    listenForIncoming: isStaff && location.pathname !== '/incoming'
-  });
-
-  useEffect(() => {
-    let active = true;
-    if (!isStaff) {
-      setMobileAlertsEnabled(false);
-      return () => { active = false; };
-    }
-
-    void areStaffMobileAlertsEnabled().then((enabled) => {
-      if (active) setMobileAlertsEnabled(enabled);
-    });
-    return () => { active = false; };
-  }, [isStaff]);
 
   const resetPull = () => {
     pullStartY.current = null;
@@ -118,28 +92,6 @@ export const AppShell = () => {
     window.setTimeout(() => window.location.reload(), 120);
   };
 
-  const enableMobileAlerts = async () => {
-    const permission = await requestStaffMobileAlerts();
-    const enabled = permission === 'granted';
-    setMobileAlertsEnabled(enabled);
-    if (enabled) {
-      void sendStaffMobileAlert({
-        title: 'REQUIRE alerts enabled',
-        body: 'Requirement and incoming item alerts are ready.',
-        tag: 'requireapp-alerts-enabled',
-        path: '/required',
-        forceDeviceNotification: true
-      });
-      toast('Mobile alerts enabled.', 'success');
-      return;
-    }
-    if (permission === 'unsupported') {
-      toast('This browser does not support mobile alerts.', 'info');
-      return;
-    }
-    toast('Allow notifications in browser settings to enable alerts.', 'error');
-  };
-
   return (
     <div className="application-shell">
       <div className="application-main">
@@ -156,16 +108,6 @@ export const AppShell = () => {
             ) : <span className="shop-pill">{actingShopId ? getShopName(actingShopId) : 'No shop assigned'}</span>}
             {!online ? <span className="offline-pill"><WifiOff size={15} /> Offline</span> : null}
           </div>
-          {isStaff ? (
-            <button
-              className={`icon-button topbar__alerts ${mobileAlertsEnabled ? 'is-enabled' : ''}`}
-              type="button"
-              onClick={() => void enableMobileAlerts()}
-              title={mobileAlertsEnabled ? 'Mobile alerts enabled' : 'Enable mobile alerts'}
-            >
-              {mobileAlertsEnabled ? <BellRing size={19} /> : <Bell size={19} />}
-            </button>
-          ) : null}
           <button className="icon-button topbar__logout" type="button" onClick={() => void logout()} title="Log out"><LogOut size={19} /></button>
         </header>
 
