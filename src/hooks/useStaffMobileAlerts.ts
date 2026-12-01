@@ -6,6 +6,7 @@ import {
 import { sendStaffMobileAlert } from '../services/mobileAlertService';
 import type { ShopId } from '../types';
 import { getAddedRows, getRowIds } from '../utils/liveAlerts';
+import { isOtherShopRequirementVisible } from '../utils/requirementVisibility';
 import { getOtherShopId, getShopName } from '../utils/shops';
 
 interface StaffMobileAlertOptions {
@@ -29,8 +30,9 @@ export const useStaffMobileAlerts = ({
     return listenRequiredRequirementsForShop(
       getOtherShopId(staffShopId),
       (rows) => {
-        const addedRows = getAddedRows(requiredIds.current, rows);
-        requiredIds.current = getRowIds(rows);
+        const visibleRows = rows.filter((row) => isOtherShopRequirementVisible(row, staffShopId));
+        const addedRows = getAddedRows(requiredIds.current, visibleRows);
+        requiredIds.current = getRowIds(visibleRows);
         if (!addedRows.length) return;
 
         const message = addedRows.length === 1

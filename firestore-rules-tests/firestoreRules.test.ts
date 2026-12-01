@@ -9,6 +9,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -190,7 +191,13 @@ describe('requirement workflow permissions', () => {
     const referenceB = doc(staffB, 'requirements/SHOP_A_product_azee');
     const referenceA = doc(staffA, 'requirements/SHOP_A_product_azee');
     await assertSucceeds(updateDoc(referenceB, { status: 'to_send', sourceShopId: 'SHOP_B', destinationShopId: 'SHOP_A', updatedAt: serverTimestamp() }));
-    await assertSucceeds(updateDoc(referenceB, { status: 'required', sourceShopId: null, destinationShopId: null, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(referenceB, { status: 'required', sourceShopId: null, destinationShopId: null,
+      unavailableByShopId: 'SHOP_B', unavailableBy: 'staff-b', unavailableAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(referenceB, { status: 'to_send', sourceShopId: 'SHOP_B', destinationShopId: 'SHOP_A', updatedAt: serverTimestamp() }));
+    // An explicit Admin reset can reopen a declined requirement.
+    await assertSucceeds(updateDoc(doc(environment.authenticatedContext('admin').firestore(), 'requirements/SHOP_A_product_azee'), {
+      unavailableByShopId: deleteField(), unavailableBy: deleteField(), unavailableAt: deleteField(), updatedAt: serverTimestamp()
+    }));
     await assertSucceeds(updateDoc(referenceB, { status: 'to_send', sourceShopId: 'SHOP_B', destinationShopId: 'SHOP_A', updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(referenceB, { status: 'incoming', updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(referenceB, { status: 'to_send', updatedAt: serverTimestamp() }));

@@ -1,0 +1,42 @@
+Requireapp development review - 2026-12-01
+Branch: dev/shared-shop-responses
+Base: main 23233ff
+
+Other Shop decisions are now shared Firestore transactions, replacing per-user
+browser dismissals. All Staff at the supplying shop and Admin using that shop
+see the same live result. Not available hides the item from Other Shop while
+retaining it in the requesting shop's Required and Admin Company Orders views.
+Available moves it into the supplying shop's shared To Send list.
+
+Not available stores the responding shop, authenticated UID and server timestamp.
+Competing responses are rejected once another response wins. Stale clicks on a
+deleted and recreated requirement are rejected using its creation timestamp.
+The old localStorage dismissal list is no longer used. No historical migration.
+
+To Send quantity and unit can be clicked and edited separately, with explicit
+Save/Cancel controls. The sending reference is distinct from the original
+request. Both are visible where different; sending quantity travels with the
+record into Incoming. Concurrent edits to different parts preserve both changes.
+Sent/Not available are disabled locally while the quantity editor is open.
+
+Prototype rule changes validate optional response and sending-quantity fields,
+restrict Staff responses and edits to the correct shop/stage, require the real
+actor UID/server timestamps and preserve immutable request fields. Admin keeps
+existing management privileges. No new collections, indexes or public access.
+
+Verification:
+- Requireapp build and lint passed.
+- 23 unit tests passed.
+- 24 Firestore emulator workflow/rules tests passed.
+- Browser test used three distinct Shop A Staff sessions, one Shop B Staff
+  session and Admin, at 390px width. Both decision paths, refresh persistence,
+  shared To Send, clicking 20 pcs to send 10 box, preserved original request,
+  other-shop Incoming and mobile overflow checks passed.
+- Emulator tests also cover competing decisions, concurrent quantity/unit
+  edits, stale/recreated records, cancellations, company ordering and malicious
+  cross-shop/identity/timestamp/field updates.
+
+Browser test: tools/verify-shop-sync-browser.cjs (requires Playwright locally).
+Test accounts use random passwords; no credentials are displayed or committed.
+All browser data operations are confined to loopback emulator endpoints.
+Production database, rules, hosting and main branch have not been changed.

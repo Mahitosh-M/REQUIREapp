@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import type { Company, Product, Requirement } from '../types';
+import { getShopName } from '../utils/shops';
 
 export type ToastTone = 'success' | 'error' | 'info' | 'created';
 interface Toast { id: number; message: string; tone: ToastTone }
@@ -144,7 +145,7 @@ const RecordStamp = ({ stamp }: { stamp: { tone: 'incoming' | 'urgent'; top: str
   );
 };
 
-export const RequirementCard = ({ requirement, product, company, actions, label, stamp, hideStatus = false, quantityValueOnly = false, layout }: {
+export const RequirementCard = ({ requirement, product, company, actions, label, stamp, hideStatus = false, quantityValueOnly = false, layout, quantityEditor }: {
   requirement: Requirement;
   product?: Product;
   company?: Company;
@@ -154,6 +155,7 @@ export const RequirementCard = ({ requirement, product, company, actions, label,
   hideStatus?: boolean;
   quantityValueOnly?: boolean;
   layout?: 'staff-stamped';
+  quantityEditor?: ReactNode;
 }) => (
   <article className={`requirement-card requirement-card--${requirement.status}${layout ? ` requirement-card--${layout}` : ''}`}>
     <div className="requirement-card__top">
@@ -168,9 +170,11 @@ export const RequirementCard = ({ requirement, product, company, actions, label,
     </div>
     {stamp ? <RecordStamp stamp={stamp} /> : null}
     {label ? <div className="requirement-meta"><span><Store size={15} /> {label}</span></div> : null}
-    <div className={`quantity-line${quantityValueOnly ? ' quantity-line--value-only' : ''}`}>
-      {quantityValueOnly ? <strong>{requirement.quantityReference}</strong> : <><span>Qty reference</span><strong>{requirement.quantityReference}</strong></>}
-    </div>
+    {requirement.unavailableByShopId ? <div className="requirement-meta">Not available at {getShopName(requirement.unavailableByShopId)}</div> : null}
+    {quantityEditor || <div className={`quantity-line${quantityValueOnly ? ' quantity-line--value-only' : ''}`}>
+      {quantityValueOnly ? <strong>{requirement.sendQuantityReference ?? requirement.quantityReference}</strong> : <><span>{requirement.sendQuantityReference ? 'Sending' : 'Qty reference'}</span><strong>{requirement.sendQuantityReference ?? requirement.quantityReference}</strong></>}
+    </div>}
+    {requirement.sendQuantityReference && requirement.sendQuantityReference !== requirement.quantityReference ? <div className="requirement-meta">Requested: {requirement.quantityReference}</div> : null}
     {requirement.companyOrderQuantityReference ? <div className="company-order-quantity"><span>Company will send</span><strong>{requirement.companyOrderQuantityReference}</strong></div> : null}
     {actions ? <div className="card-actions">{actions}</div> : null}
   </article>

@@ -83,7 +83,7 @@ export const CompanyOrdersPage = () => {
                     <div className="shop-quantity-grid">
                       {productRequirements.sort((left, right) => left.requestingShopId.localeCompare(right.requestingShopId)).map((row) => (
                         <div className="company-order-row" key={row.id}>
-                          <div className="company-order-row__request"><span>{getShopName(row.requestingShopId)}</span><strong>{row.quantityReference}</strong></div>
+                          <div className="company-order-row__request"><span>{getShopName(row.requestingShopId)}</span><strong>{row.quantityReference}</strong>{row.unavailableByShopId ? <small>Not available at {getShopName(row.unavailableByShopId)}</small> : null}</div>
                           <label className="company-order-row__quantity">
                             <span>Company will send</span>
                             <input

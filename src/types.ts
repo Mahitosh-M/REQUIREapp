@@ -50,6 +50,10 @@ export interface Requirement {
   requestingShopId: ShopId;
   quantityReference: string;
   companyOrderQuantityReference?: string;
+  sendQuantityReference?: string;
+  unavailableByShopId?: ShopId;
+  unavailableBy?: string;
+  unavailableAt?: Timestamp;
   status: RequirementStatus;
   sourceShopId: ShopId | null;
   destinationShopId: ShopId | null;
