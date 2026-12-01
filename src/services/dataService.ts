@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -18,7 +19,7 @@ import {
   type QueryConstraint,
   type Unsubscribe
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import type {
   AppUser,
   Company,
@@ -41,6 +42,7 @@ import {
   rankProductSearch
 } from '../utils/normalization';
 import { normalizeQuantityReference, validateQuantityReference } from '../utils/workflow';
+import { replaceSendQuantityPart, type SendQuantityPart } from '../utils/sendQuantity';
 
 const USERS = 'users';
 const COMPANIES = 'companies';
@@ -106,6 +108,12 @@ const mapRequirement = (
     createdBy: String(data.createdBy || ''),
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
+    ...(typeof data.sendQuantityReference === 'string' ? { sendQuantityReference: data.sendQuantityReference } : {}),
+    ...(data.unavailableByShopId ? {
+      unavailableByShopId: data.unavailableByShopId,
+      unavailableBy: data.unavailableBy,
+      unavailableAt: data.unavailableAt
+    } : {}),
     ...(typeof data.companyOrderQuantityReference === 'string'
       ? { companyOrderQuantityReference: data.companyOrderQuantityReference }
       : {})
@@ -405,39 +413,81 @@ export const updateRequirementQuantity = async (requirementId: string, quantityR
   });
 };
 
-export const markRequirementAvailable = async (requirementId: string, actingShopId: ShopId) => {
+const respondToRequirement = async (
+  requirementId: string,
+  actingShopId: ShopId,
+  response: 'available' | 'not_available',
+  stage: 'required' | 'to_send',
+  expectedCreatedAt?: Requirement['createdAt']
+) => {
+  const actorUid = auth.currentUser?.uid;
+  if (!actorUid) throw new Error('Sign in before responding to a requirement.');
   const requirementRef = doc(db, REQUIREMENTS, requirementId);
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(requirementRef);
     if (!snapshot.exists()) throw new Error('This requirement no longer exists.');
     const requirement = mapRequirement(snapshot);
-    if (requirement.status !== 'required') throw new Error('This requirement has already moved to another stage.');
+    if (expectedCreatedAt && !expectedCreatedAt.isEqual(requirement.createdAt)) {
+      throw new Error('This requirement has been replaced. Refresh and try again.');
+    }
+    if (requirement.status !== stage || requirement.unavailableByShopId) {
+      throw new Error('This requirement has already been answered or moved to another stage.');
+    }
     if (requirement.requestingShopId === actingShopId) throw new Error('A shop cannot supply its own requirement.');
-    const ownRequirementRef = doc(db, REQUIREMENTS, createRequirementId(actingShopId, requirement.productId));
-    const ownRequirement = await transaction.get(ownRequirementRef);
-    if (ownRequirement.exists()) throw new Error('Both shops currently require this product. Leave it for company ordering.');
-    transaction.update(requirementRef, {
-      status: 'to_send',
-      sourceShopId: actingShopId,
-      destinationShopId: requirement.requestingShopId,
-      updatedAt: serverTimestamp()
-    });
+    if (stage === 'to_send' && requirement.sourceShopId !== actingShopId) {
+      throw new Error('Only the supplying shop can return this item.');
+    }
+    if (response === 'available') {
+      const ownRequirementRef = doc(db, REQUIREMENTS, createRequirementId(actingShopId, requirement.productId));
+      const ownRequirement = await transaction.get(ownRequirementRef);
+      if (ownRequirement.exists()) throw new Error('Both shops currently require this product. Leave it for company ordering.');
+      transaction.update(requirementRef, {
+        status: 'to_send', sourceShopId: actingShopId,
+        sendQuantityReference: requirement.quantityReference,
+        destinationShopId: requirement.requestingShopId, updatedAt: serverTimestamp()
+      });
+    } else {
+      transaction.update(requirementRef, {
+        status: 'required', sourceShopId: null, destinationShopId: null,
+        sendQuantityReference: deleteField(),
+        unavailableByShopId: actingShopId, unavailableBy: actorUid,
+        unavailableAt: serverTimestamp(), updatedAt: serverTimestamp()
+      });
+    }
   });
 };
 
-export const markRequirementNotAvailable = async (requirementId: string) => {
-  const requirementRef = doc(db, REQUIREMENTS, requirementId);
+export const markRequirementAvailable = (id: string, shopId: ShopId, createdAt?: Requirement['createdAt']) => (
+  respondToRequirement(id, shopId, 'available', 'required', createdAt)
+);
+
+export const declineOtherShopRequirement = (id: string, shopId: ShopId, createdAt?: Requirement['createdAt']) => (
+  respondToRequirement(id, shopId, 'not_available', 'required', createdAt)
+);
+
+export const markRequirementNotAvailable = (id: string, shopId: ShopId, createdAt?: Requirement['createdAt']) => (
+  respondToRequirement(id, shopId, 'not_available', 'to_send', createdAt)
+);
+
+export const updateRequirementSendQuantity = async (
+  id: string, part: SendQuantityPart, value: string, expectedCreatedAt?: Requirement['createdAt']
+) => {
+  const reference = doc(db, REQUIREMENTS, id);
   await runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(requirementRef);
+    const snapshot = await transaction.get(reference);
     if (!snapshot.exists() || snapshot.data().status !== 'to_send') {
       throw new Error('This item is no longer in the To Send list.');
     }
-    transaction.update(requirementRef, {
-      status: 'required',
-      sourceShopId: null,
-      destinationShopId: null,
-      updatedAt: serverTimestamp()
-    });
+    const requirement = mapRequirement(snapshot);
+    if (expectedCreatedAt && !expectedCreatedAt.isEqual(requirement.createdAt)) {
+      throw new Error('This requirement has been replaced. Refresh and try again.');
+    }
+    // Read the latest other part inside the transaction so two Staff members
+    // editing different parts do not overwrite one another's changes.
+    const sendQuantityReference = replaceSendQuantityPart(
+      requirement.sendQuantityReference ?? requirement.quantityReference, part, value
+    );
+    transaction.update(reference, { sendQuantityReference, updatedAt: serverTimestamp() });
   });
 };
 
@@ -474,6 +524,10 @@ export const markRequirementCompanyOrdered = async (
       sourceShopId: null,
       destinationShopId: snapshot.data().requestingShopId,
       companyOrderQuantityReference: normalizedQuantityReference,
+      sendQuantityReference: deleteField(),
+      unavailableByShopId: deleteField(),
+      unavailableBy: deleteField(),
+      unavailableAt: deleteField(),
       updatedAt: serverTimestamp()
     });
   });

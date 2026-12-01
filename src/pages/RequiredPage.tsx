@@ -14,14 +14,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCatalogue } from '../context/CatalogueContext';
 import { useRequirements } from '../hooks/useRequirements';
-import { getFriendlyDataError, markRequirementAvailable } from '../services/dataService';
+import { declineOtherShopRequirement, getFriendlyDataError, markRequirementAvailable } from '../services/dataService';
 import { sendStaffMobileAlert } from '../services/mobileAlertService';
 import { normalizeProductName } from '../utils/normalization';
-import {
-  dismissOtherShopRequirement,
-  getRequirementDismissalKey,
-  readDismissedOtherShopRequirements
-} from '../utils/requirementDismissals';
+import { isOtherShopRequirementVisible } from '../utils/requirementVisibility';
 import { getShopName } from '../utils/shops';
 import { canShopSupplyRequirement } from '../utils/workflow';
 
@@ -34,18 +30,9 @@ export const RequiredPage = () => {
   const [filter, setFilter] = useState<RequiredFilter>('other');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
-  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
   const knownOtherRequirementIds = useRef<Set<string> | null>(null);
   const toast = useToast();
   const isStaffOtherShop = profile?.role === 'staff' && filter === 'other';
-
-  useEffect(() => {
-    if (profile?.role !== 'staff' || !profile.uid) {
-      setDismissedKeys(new Set());
-      return;
-    }
-    setDismissedKeys(readDismissedOtherShopRequirements(profile.uid));
-  }, [profile?.role, profile?.uid]);
 
   useEffect(() => {
     if (profile?.role !== 'staff' || !actingShopId || loading) {
@@ -53,7 +40,7 @@ export const RequiredPage = () => {
       return;
     }
 
-    const otherShopRequirements = requirements.filter((requirement) => requirement.requestingShopId !== actingShopId);
+    const otherShopRequirements = requirements.filter((requirement) => isOtherShopRequirementVisible(requirement, actingShopId));
     const nextIds = new Set(otherShopRequirements.map((requirement) => requirement.id));
     const previousIds = knownOtherRequirementIds.current;
     knownOtherRequirementIds.current = nextIds;
@@ -77,20 +64,20 @@ export const RequiredPage = () => {
     const term = normalizeProductName(search);
     return requirements.filter((requirement) => {
       if (filter === 'mine' && requirement.requestingShopId !== actingShopId) return false;
-      if (filter === 'other' && requirement.requestingShopId === actingShopId) return false;
-      if (isStaffOtherShop && dismissedKeys.has(getRequirementDismissalKey(requirement))) return false;
+      if (filter === 'other' && !isOtherShopRequirementVisible(requirement, actingShopId)) return false;
       if (!term) return true;
       const product = products.get(requirement.productId);
       const company = product ? companyMap.get(product.companyId) : undefined;
       return product?.normalizedName.includes(term) || company?.normalizedName.includes(term);
     });
-  }, [actingShopId, companyMap, dismissedKeys, filter, isStaffOtherShop, products, requirements, search]);
+  }, [actingShopId, companyMap, filter, products, requirements, search]);
 
   const makeAvailable = async (requirementId: string) => {
     if (!actingShopId) return;
     setBusyId(requirementId);
     try {
-      await markRequirementAvailable(requirementId, actingShopId);
+      const requirement = requirements.find((row) => row.id === requirementId);
+      await markRequirementAvailable(requirementId, actingShopId, requirement?.createdAt);
       toast('Moved to your To Send list.');
     } catch (actionError) {
       toast(getFriendlyDataError(actionError), 'error');
@@ -99,9 +86,16 @@ export const RequiredPage = () => {
     }
   };
 
-  const leaveForCompanyOrdering = (requirement: (typeof requirements)[number]) => {
-    if (profile?.role === 'staff' && profile.uid) {
-      setDismissedKeys(dismissOtherShopRequirement(profile.uid, requirement));
+  const leaveForCompanyOrdering = async (requirement: (typeof requirements)[number]) => {
+    if (!actingShopId) return;
+    setBusyId(requirement.id);
+    try {
+      await declineOtherShopRequirement(requirement.id, actingShopId, requirement.createdAt);
+      toast('Marked not available for your shop.');
+    } catch (actionError) {
+      toast(getFriendlyDataError(actionError), 'error');
+    } finally {
+      setBusyId('');
     }
   };
 
@@ -144,7 +138,7 @@ export const RequiredPage = () => {
                     <button className="button button--success" type="button" disabled={busyId === requirement.id} onClick={() => void makeAvailable(requirement.id)}>
                       <CheckCircle2 size={18} />{busyId === requirement.id ? 'Moving...' : 'Available'}
                     </button>
-                    <button className="button button--outgoing" type="button" disabled={busyId === requirement.id} onClick={() => leaveForCompanyOrdering(requirement)}>
+                    <button className="button button--outgoing" type="button" disabled={busyId === requirement.id} onClick={() => void leaveForCompanyOrdering(requirement)}>
                       <XCircle size={18} />Not available
                     </button>
                   </div>

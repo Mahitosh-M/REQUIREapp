@@ -16,6 +16,7 @@ export const canShopSupplyRequirement = (
   activeRequirements: Requirement[]
 ) => requirement.status === 'required'
   && requirement.requestingShopId !== actingShopId
+  && requirement.unavailableByShopId !== actingShopId
   && !activeRequirements.some((row) => row.productId === requirement.productId
     && row.requestingShopId === actingShopId);
 

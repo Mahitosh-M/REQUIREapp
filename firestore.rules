@@ -138,16 +138,37 @@ service cloud.firestore {
       return /databases/$(database)/documents/requirements/$(shopId + '_' + productId);
     }
 
+    function validUnavailableResponse(data) {
+      return !data.keys().hasAny(['unavailableByShopId', 'unavailableBy', 'unavailableAt'])
+        || (data.keys().hasAll(['unavailableByShopId', 'unavailableBy', 'unavailableAt'])
+          && data.status == 'required'
+          && validShopId(data.unavailableByShopId)
+          && data.unavailableByShopId != data.requestingShopId
+          && data.unavailableBy is string
+          && data.unavailableBy.size() > 0
+          && data.unavailableBy.size() <= 160
+          && data.unavailableAt is timestamp);
+    }
+
     function validRequirement(data, requirementId) {
       return data.keys().hasOnly([
           'productId', 'requestingShopId', 'quantityReference', 'status',
           'sourceShopId', 'destinationShopId', 'companyOrderQuantityReference',
+          'sendQuantityReference',
+          'unavailableByShopId', 'unavailableBy', 'unavailableAt',
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
           'productId', 'requestingShopId', 'quantityReference', 'status',
           'sourceShopId', 'destinationShopId', 'createdBy', 'createdAt', 'updatedAt'
         ])
+        && validUnavailableResponse(data)
+        && (!('sendQuantityReference' in data)
+          || (data.status in ['to_send', 'incoming']
+            && validShopId(data.sourceShopId)
+            && data.sendQuantityReference is string
+            && data.sendQuantityReference.size() > 0
+            && data.sendQuantityReference.size() <= 40))
         && data.productId is string
         && data.productId.size() > 0
         && data.productId.size() <= 160
@@ -197,6 +218,7 @@ service cloud.firestore {
         && request.resource.data.sourceShopId == null
         && request.resource.data.destinationShopId == null
         && !('companyOrderQuantityReference' in request.resource.data)
+        && !request.resource.data.keys().hasAny(['unavailableByShopId', 'unavailableBy', 'unavailableAt'])
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
@@ -228,6 +250,7 @@ service cloud.firestore {
     function validAvailableTransition() {
       return isStaff()
         && resource.data.status == 'required'
+        && !('unavailableByShopId' in resource.data)
         && resource.data.requestingShopId != actorShopId()
         && request.resource.data.status == 'to_send'
         && request.resource.data.sourceShopId == actorShopId()
@@ -236,7 +259,7 @@ service cloud.firestore {
         && immutableRequirementFields()
         && request.resource.data.quantityReference == resource.data.quantityReference
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'sourceShopId', 'destinationShopId', 'updatedAt'
+          'status', 'sourceShopId', 'destinationShopId', 'updatedAt', 'sendQuantityReference'
         ])
         && request.resource.data.updatedAt == request.time;
     }
@@ -248,10 +271,15 @@ service cloud.firestore {
         && request.resource.data.status == 'required'
         && request.resource.data.sourceShopId == null
         && request.resource.data.destinationShopId == null
+        && request.resource.data.unavailableByShopId == actorShopId()
+        && request.resource.data.unavailableBy == request.auth.uid
+        && request.resource.data.unavailableAt == request.time
         && immutableRequirementFields()
         && request.resource.data.quantityReference == resource.data.quantityReference
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'sourceShopId', 'destinationShopId', 'updatedAt'
+          'status', 'sourceShopId', 'destinationShopId', 'updatedAt',
+          'sendQuantityReference',
+          'unavailableByShopId', 'unavailableBy', 'unavailableAt'
         ])
         && request.resource.data.updatedAt == request.time;
     }
@@ -269,6 +297,33 @@ service cloud.firestore {
           'status', 'updatedAt'
         ])
         && request.resource.data.updatedAt == request.time;
+    }
+
+    function validSendQuantityUpdate() {
+      return isStaff()
+        && resource.data.status == 'to_send'
+        && resource.data.sourceShopId == actorShopId()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sendQuantityReference', 'updatedAt'])
+        && 'sendQuantityReference' in request.resource.data
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validDeclineTransition() {
+      return isStaff()
+        && resource.data.status == 'required'
+        && !('unavailableByShopId' in resource.data)
+        && resource.data.requestingShopId != actorShopId()
+        && immutableRequirementFields()
+        && request.resource.data.status == 'required'
+        && request.resource.data.sourceShopId == null
+        && request.resource.data.destinationShopId == null
+        && request.resource.data.unavailableByShopId == actorShopId()
+        && request.resource.data.unavailableBy == request.auth.uid
+        && request.resource.data.unavailableAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'unavailableByShopId', 'unavailableBy', 'unavailableAt', 'updatedAt'
+        ]);
     }
 
     function validNotReceivedTransition() {
@@ -363,7 +418,9 @@ service cloud.firestore {
           || validQuantityUpdate()
           || validAvailableTransition()
           || validNotAvailableTransition()
+          || validDeclineTransition()
           || validSentTransition()
+          || validSendQuantityUpdate()
           || validNotReceivedTransition()
         );
       allow delete: if isAdmin()

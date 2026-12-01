@@ -1,5 +1,6 @@
 import { PackageX, PlaneTakeoff, Send } from 'lucide-react';
 import { useState } from 'react';
+import { EditableSendQuantity } from '../components/EditableSendQuantity';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, RequirementCard, useToast } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useCatalogue } from '../context/CatalogueContext';
@@ -14,6 +15,7 @@ export const ToSendPage = () => {
   const { requirements, products, loading, error } = useRequirements('to_send', actingShopId);
   const [confirming, setConfirming] = useState<Requirement | null>(null);
   const [busyId, setBusyId] = useState('');
+  const [editingIds, setEditingIds] = useState<Set<string>>(() => new Set());
   const toast = useToast();
 
   const sent = async (requirement: Requirement) => {
@@ -28,10 +30,10 @@ export const ToSendPage = () => {
   };
 
   const returnToRequired = async () => {
-    if (!confirming) return;
+    if (!confirming || !actingShopId) return;
     setBusyId(confirming.id);
     try {
-      await markRequirementNotAvailable(confirming.id);
+      await markRequirementNotAvailable(confirming.id, actingShopId, confirming.createdAt);
       toast('Returned to Required.');
       setConfirming(null);
     } catch (actionError) {
@@ -50,15 +52,22 @@ export const ToSendPage = () => {
         <div className="card-grid">
           {requirements.map((requirement) => {
             const product = products.get(requirement.productId);
+            const quantityKey = `${requirement.id}:${requirement.createdAt?.toMillis()}`;
             return (
               <RequirementCard
                 key={requirement.id}
                 requirement={requirement}
                 product={product}
                 company={product ? companyMap.get(product.companyId) : undefined}
+                quantityEditor={<EditableSendQuantity key={quantityKey} requirement={requirement}
+                  onEditingChange={(editing) => setEditingIds((current) => {
+                    const next = new Set(current);
+                    if (editing) next.add(quantityKey); else next.delete(quantityKey);
+                    return next;
+                  })} />}
                 actions={<>
-                  <button className="button button--danger-soft" type="button" onClick={() => setConfirming(requirement)}><PackageX size={18} />Not available</button>
-                  <button className="button button--success" type="button" disabled={busyId === requirement.id} onClick={() => void sent(requirement)}><PlaneTakeoff size={18} />{busyId === requirement.id ? 'Sending...' : 'Sent'}</button>
+                  <button className="button button--danger-soft" type="button" disabled={busyId === requirement.id || editingIds.has(quantityKey)} onClick={() => setConfirming(requirement)}><PackageX size={18} />Not available</button>
+                  <button className="button button--success" type="button" disabled={busyId === requirement.id || editingIds.has(quantityKey)} onClick={() => void sent(requirement)}><PlaneTakeoff size={18} />{busyId === requirement.id ? 'Sending...' : 'Sent'}</button>
                 </>}
               />
             );
