@@ -1,4 +1,4 @@
-const CACHE_NAME = 'requireapp-shell-v4';
+const CACHE_NAME = 'requireapp-shell-v5';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -20,15 +20,4 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request)));
-});
-
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const destination = event.notification.data?.path || '/required';
-
-  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-    const openClient = windows.find((client) => 'focus' in client);
-    if (openClient) return openClient.focus();
-    return self.clients.openWindow(destination);
-  }));
 });

@@ -1,4 +1,4 @@
-import { Building2, CheckCircle2, ChevronDown, Package } from 'lucide-react';
+import { Building2, CheckCircle2, ChevronDown, Download, Package } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { EmptyState, ErrorState, LoadingState, PageHeader, SearchField, useToast } from '../components/ui';
 import { useCatalogue } from '../context/CatalogueContext';
@@ -8,6 +8,8 @@ import type { Company, Product, Requirement } from '../types';
 import { normalizeProductName } from '../utils/normalization';
 import { getShopName } from '../utils/shops';
 import { groupRequirementsByProduct, validateQuantityReference } from '../utils/workflow';
+import { buildCompanyOrderDraft } from '../utils/companyOrderExport';
+import { CompanyOrderDownloadDialog } from '../components/CompanyOrderDownloadDialog';
 
 interface CompanyRequirementGroup {
   company: Company | undefined;
@@ -20,7 +22,12 @@ export const CompanyOrdersPage = () => {
   const [search, setSearch] = useState('');
   const [companyQuantities, setCompanyQuantities] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
+  const [downloadCompanyId, setDownloadCompanyId] = useState<string | null>(null);
   const toast = useToast();
+  const downloadCompany = downloadCompanyId ? companyMap.get(downloadCompanyId) : undefined;
+  const downloadDraft = useMemo(() => downloadCompany ? buildCompanyOrderDraft(
+    downloadCompany.id, downloadCompany.name, requirements, products, companyQuantities
+  ) : null, [companyQuantities, downloadCompany, products, requirements]);
 
   const groups = useMemo(() => {
     const term = normalizeProductName(search);
@@ -77,6 +84,11 @@ export const CompanyOrdersPage = () => {
                 <ChevronDown size={19} />
               </summary>
               <div className="company-order__products">
+                {group.company ? <div className="company-order__downloads">
+                  <span>Combined company list</span>
+                  <button className="button button--secondary" type="button" aria-label={`Prepare ${group.company.name} download`}
+                    onClick={() => setDownloadCompanyId(group.company!.id)}><Download size={17} />Finalize &amp; download</button>
+                </div> : null}
                 {group.products.map(({ product, requirements: productRequirements }) => (
                   <article className="order-product" key={product.id}>
                     <div className="order-product__heading"><div className="order-product__identity"><h2>{product.name}</h2><span><Package size={15} />{product.packaging}</span></div>{productRequirements.length > 1 ? <span className="dual-shop-badge">Both shops</span> : null}</div>
@@ -106,6 +118,7 @@ export const CompanyOrdersPage = () => {
           ))}
         </div>
       )}
+      {downloadDraft ? <CompanyOrderDownloadDialog key={downloadDraft.companyId} draft={downloadDraft} onClose={() => setDownloadCompanyId(null)} /> : null}
     </div>
   );
 };

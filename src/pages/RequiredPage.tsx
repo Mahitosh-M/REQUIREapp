@@ -1,5 +1,5 @@
 import { CheckCircle2, ClipboardList, Plus, XCircle } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   EmptyState,
@@ -15,7 +15,6 @@ import { useAuth } from '../context/AuthContext';
 import { useCatalogue } from '../context/CatalogueContext';
 import { useRequirements } from '../hooks/useRequirements';
 import { declineOtherShopRequirement, getFriendlyDataError, markRequirementAvailable } from '../services/dataService';
-import { sendStaffMobileAlert } from '../services/mobileAlertService';
 import { normalizeProductName } from '../utils/normalization';
 import { isOtherShopRequirementVisible } from '../utils/requirementVisibility';
 import { getShopName } from '../utils/shops';
@@ -30,35 +29,8 @@ export const RequiredPage = () => {
   const [filter, setFilter] = useState<RequiredFilter>('other');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState('');
-  const knownOtherRequirementIds = useRef<Set<string> | null>(null);
   const toast = useToast();
   const isStaffOtherShop = profile?.role === 'staff' && filter === 'other';
-
-  useEffect(() => {
-    if (profile?.role !== 'staff' || !actingShopId || loading) {
-      knownOtherRequirementIds.current = null;
-      return;
-    }
-
-    const otherShopRequirements = requirements.filter((requirement) => isOtherShopRequirementVisible(requirement, actingShopId));
-    const nextIds = new Set(otherShopRequirements.map((requirement) => requirement.id));
-    const previousIds = knownOtherRequirementIds.current;
-    knownOtherRequirementIds.current = nextIds;
-    if (!previousIds) return;
-
-    const arrivals = otherShopRequirements.filter((requirement) => !previousIds.has(requirement.id));
-    if (!arrivals.length) return;
-
-    const message = arrivals.length === 1
-      ? `New requirement from ${getShopName(arrivals[0].requestingShopId)}.`
-      : `${arrivals.length} new requirements from ${getShopName(arrivals[0].requestingShopId)}.`;
-    void sendStaffMobileAlert({
-      title: arrivals.length === 1 ? 'New requirement' : 'New requirements',
-      body: message,
-      tag: `required-${arrivals.map((requirement) => requirement.id).join('-')}`,
-      path: '/required'
-    });
-  }, [actingShopId, loading, profile?.role, requirements]);
 
   const rows = useMemo(() => {
     const term = normalizeProductName(search);

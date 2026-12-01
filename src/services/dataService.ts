@@ -574,16 +574,6 @@ export const listenRequiredRequirements = (onData: (rows: Requirement[]) => void
   listenRequirements([where('status', '==', 'required'), orderBy('updatedAt', 'desc')], onData, onError)
 );
 
-// Used by staff alerts. It deliberately omits ordering so the subscription stays narrow.
-export const listenRequiredRequirementsForShop = (
-  shopId: ShopId,
-  onData: (rows: Requirement[]) => void,
-  onError: (error: Error) => void
-) => listenRequirements([
-  where('status', '==', 'required'),
-  where('requestingShopId', '==', shopId)
-], onData, onError);
-
 export const listenToSendRequirements = (
   shopId: ShopId,
   onData: (rows: Requirement[]) => void,
